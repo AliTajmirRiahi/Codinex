@@ -89,7 +89,7 @@ export function initChatController(transport) {
 
     chatView.initialize(handleSend, onModelSelected, handleCancel);
 
-    const composerController = new ComposerController(chatView.composer);
+    const composerController = new ComposerController(chatView.composer, transport);
 
     chatView.composer.setOnChange((ctx) => {
         composerController.handleInput(ctx);
@@ -379,6 +379,10 @@ export function initChatController(transport) {
 
         setComposerReferences: () => {
             composerController.setRefrences();
+        },
+
+        handleWindowsEventsLoaded: (payload) => {
+            composerController.handleWindowsEventsLoaded(payload);
         },
 
         handleAIResponse: (payload, meta) => {

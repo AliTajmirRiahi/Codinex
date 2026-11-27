@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Codinex.Core.DependencyInjection.Attributes;
 using Codinex.Core.DependencyInjection.Models;
 using Codinex.Core.Interfaces.Context;
@@ -10,6 +11,9 @@ namespace Codinex.Core.Chat
     [AutoDiRegister(Modules.Chat, RegistrationOrder.Platform)]
     public sealed class ReferenceContextFormatter : IReferenceContextFormatter
     {
+        public const int MaxLogReferences = 4;
+        private const int MaxLogReferenceBytes = 140;
+
         public string Format(ReferenceItem reference)
         {
             return reference.Type switch
@@ -23,7 +27,7 @@ namespace Codinex.Core.Chat
                 ReferenceKind.Project => FormatProject(reference),
                 ReferenceKind.Solution => FormatSolution(reference),
                 ReferenceKind.Output => FormatContentBlock(reference, "Output"),
-                ReferenceKind.Log => FormatContentBlock(reference, "Log"),
+                ReferenceKind.Log => FormatLog(reference),
                 ReferenceKind.Git => FormatContentBlock(reference, "Git"),
                 ReferenceKind.Image => FormatImage(reference),
                 _ => FormatGeneric(reference)
@@ -135,6 +139,20 @@ namespace Codinex.Core.Chat
             }
 
             return sb.ToString().TrimEnd();
+        }
+
+        private static string FormatLog(ReferenceItem reference)
+        {
+            var content = reference.Metadata?.Content ?? reference.Name;
+            var line = "[Log] " + Regex.Replace(content, @"\s+", " ").Trim();
+            if (Encoding.UTF8.GetByteCount(line) <= MaxLogReferenceBytes) return line;
+
+            const string suffix = "...";
+            var buffer = new byte[MaxLogReferenceBytes - suffix.Length];
+            var characters = line.ToCharArray();
+            Encoding.UTF8.GetEncoder().Convert(characters, 0, characters.Length,
+                buffer, 0, buffer.Length, true, out var characterCount, out _, out _);
+            return line.Substring(0, characterCount).TrimEnd() + suffix;
         }
 
         private static string FormatImage(ReferenceItem reference)

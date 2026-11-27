@@ -314,13 +314,16 @@ function createReferenceItem(ref) {
     const itemEl = document.createElement('button');
     itemEl.type = 'button';
     itemEl.className = 'message-reference-item';
-    itemEl.title = filePath || refName;
+    itemEl.title = filePath || ref.description || ref.Description || refName;
 
     itemEl.innerHTML = `
         ${refIcon ? `<span class="item-icon" style="${refColor ? `color: var(${refColor});` : ''}"><codinex-icon name="${refIcon}"></codinex-icon></span>` : ''}
-        <span class="message-reference-name">${refName}</span>
-        ${displayPath ? `<span class="message-reference-path">${displayPath}</span>` : ''}
+        <span class="message-reference-name"></span>
+        ${displayPath ? '<span class="message-reference-path"></span>' : ''}
     `;
+
+    itemEl.querySelector('.message-reference-name').textContent = refName;
+    if (displayPath) itemEl.querySelector('.message-reference-path').textContent = displayPath;
 
     itemEl.addEventListener('click', () => openReference(ref));
 

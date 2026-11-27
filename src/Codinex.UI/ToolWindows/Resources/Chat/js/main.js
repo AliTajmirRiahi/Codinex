@@ -324,6 +324,9 @@ document.addEventListener('DOMContentLoaded', () => {
             upsertComposerReference(payload);
             chatController.setComposerReferences();
         },
+        onWindowsEventsLoaded: (payload) => {
+            chatController.handleWindowsEventsLoaded(payload);
+        },
         onInputLanguageChanged: (payload) => {
             const isRightToLeft = payload?.isRightToLeft ?? payload?.IsRightToLeft ?? false;
             applyComposerDirection(isRightToLeft);

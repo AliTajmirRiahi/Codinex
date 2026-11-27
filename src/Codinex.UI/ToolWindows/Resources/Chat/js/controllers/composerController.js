@@ -1,6 +1,6 @@
 /**
  * ComposerController
- * Orchestrates logic for triggers (@, /, #), menu items, and context chips.
+ * Orchestrates logic for triggers (@, /, #, !), menu items, and context chips.
  */
 import {
     getState,
@@ -14,14 +14,21 @@ import {
     resetComposer,
     subscribe,
 } from '../state/appState.js';
+import { EVENTS } from '../constants/events.js';
+
+const WINDOWS_EVENT_CACHE_MS = 30000;
+
 export class ComposerController {
-    constructor(composerView) {
+    constructor(composerView, transport) {
 
         //subscribe(() => {
         //    console.log(getState());
         //})
 
         this.view = composerView;
+        this.transport = transport;
+        this.windowsEvents = null;
+        this.windowsEventsRequested = false;
 
         // Mock data - In production, these come from your services
         this.data = {
@@ -99,6 +106,12 @@ export class ComposerController {
                     id: 'ref-output-logs',
                     name: 'Output Window logs',
                     description: 'Include recent messages from the Output window',
+                },
+                {
+                    id: 'ref-windows-log',
+                    name: 'Windows Log',
+                    description: 'Select Windows Event Viewer events (!)',
+                    action: () => this.view.insertTextAtCursor('', '!')
                 },
                 {
                     id: 'ref-mcp-prompts',
@@ -280,6 +293,11 @@ export class ComposerController {
         setActiveMenu(context.menuType);
         setCursorContext(context);
 
+        if (context.trigger.symbol === '!') {
+            this.showWindowsEventMenu(context.trigger);
+            return;
+        }
+
         const options = this.filterOptions(type, filter);
 
         if (options.length > 0) {
@@ -318,16 +336,16 @@ export class ComposerController {
     }
 
     handleContextClick(context) {
-        var state = getState();
+        const activeTrigger = this.view.currentTrigger;
 
-        if (!context.trigger || (state.composer.activeTrigger && state.composer.activeTrigger.symbol == '+')) {
+        if (!context.trigger || activeTrigger?.symbol === '+') {
             this.view.hideMenu();
             setActiveTrigger(null);
             setActiveMenu(null);
             return;
         }
 
-        if (state.composer.activeTrigger)
+        if (activeTrigger)
             return;
 
         const { type, filter } = context.trigger;
@@ -365,6 +383,49 @@ export class ComposerController {
         });
     }
 
+    showWindowsEventMenu(trigger) {
+        if (!this.windowsEventsRequested && (!this.windowsEvents || this.windowsEvents.expiresAt <= Date.now())) {
+            this.windowsEventsRequested = true;
+            try {
+                this.transport.send(EVENTS.GET_WINDOWS_EVENTS, {});
+            } catch {
+                this.handleWindowsEventsLoaded({ error: 'Windows Event Viewer could not be read.' });
+            }
+        }
+
+        const { events = [], limit, error } = this.windowsEvents || {};
+        const selected = getState().composer.selectedReferences;
+        const selectedEventCount = selected.filter(item => item.type === 'Log').length;
+        const filter = trigger.filter.toLowerCase();
+        let options;
+        if (this.windowsEventsRequested) {
+            options = [{ name: 'Reading Windows events…', disabled: true }];
+        } else if (error) {
+            options = [{ name: error, disabled: true }];
+        } else if (selectedEventCount >= limit) {
+            options = [{ name: `Up to ${limit} Windows events per message`, disabled: true }];
+        } else {
+            options = events.filter(item =>
+                !selected.some(ref => ref.id === item.id)
+                && (item.name.toLowerCase().includes(filter) || item.description.toLowerCase().includes(filter)));
+            if (options.length === 0) {
+                options = [{ name: filter ? 'No matching Windows events' : 'No recent Windows events to add', disabled: true }];
+            }
+        }
+
+        this.view.showMenu(options, 'references', trigger);
+    }
+
+    handleWindowsEventsLoaded({ events, limit, error }) {
+        this.windowsEventsRequested = false;
+        this.windowsEvents = { events, limit, error, expiresAt: Date.now() + WINDOWS_EVENT_CACHE_MS };
+
+        const trigger = this.view.currentTrigger;
+        if (trigger?.symbol === '!') {
+            this.showWindowsEventMenu(trigger);
+        }
+    }
+
     currentModelSupportsVision() {
         const state = getState();
         const support = state.currentModel?.supportsVision ?? state.currentModel?.SupportsVision;
@@ -373,6 +434,7 @@ export class ComposerController {
     }
 
     handleSelection(type, item, trigger) {
+        if (!item || item.disabled) return;
 
         // Hide menu and clear menu selection state
         this.view.hideMenu();
@@ -416,7 +478,7 @@ export class ComposerController {
         const strategy = selectionStrategies[type];
         const result = strategy ? strategy(item) : { shouldInsertChip: false };
 
-        if (result.shouldInsertChip) {
+        if (result?.shouldInsertChip) {
             // Insert chip into the view
             this.view.insertChip({
                 id: item.id || item.Id,
@@ -427,10 +489,13 @@ export class ComposerController {
             });
         }
 
-        if (result.updateRefs) {
+        if (result?.updateRefs) {
             // Update reference chips specifically
             const state = getState();
             this.view.updateReferenceChips(state.composer.selectedReferences);
+            if (trigger?.symbol === '!') {
+                setDraftText(this.view.getPlainText());
+            }
         }
 
     }

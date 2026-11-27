@@ -364,13 +364,25 @@ namespace Codinex.Core.Chat
 
             var sb = new StringBuilder();
 
-            foreach (var reference in request.SelectedReferences)
+            AppendSelectedReferences(sb, request.SelectedReferences);
+
+            return sb.ToString().TrimEnd();
+        }
+
+        private void AppendSelectedReferences(StringBuilder sb, IReadOnlyList<ReferenceItem> references)
+        {
+            // Keep one shared limit across the selected log references and the prompt profile.
+            var logCount = 0;
+            foreach (var reference in references)
             {
+                if (reference.Type == ReferenceKind.Log && logCount++ >= ReferenceContextFormatter.MaxLogReferences)
+                {
+                    continue;
+                }
+
                 sb.AppendLine(_referenceContextFormatter.Format(reference));
                 sb.AppendLine();
             }
-
-            return sb.ToString().TrimEnd();
         }
 
         private string BuildUserContent(ChatMessageBuildRequest request, PromptContext promptContext)
@@ -416,11 +428,7 @@ namespace Codinex.Core.Chat
             {
                 sb.AppendLine("Selected References:");
 
-                foreach (var reference in request.SelectedReferences)
-                {
-                    sb.AppendLine(_referenceContextFormatter.Format(reference));
-                    sb.AppendLine();
-                }
+                AppendSelectedReferences(sb, request.SelectedReferences);
             }
 
             sb.AppendLine("User Request:");

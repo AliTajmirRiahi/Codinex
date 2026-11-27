@@ -104,6 +104,10 @@ export function createMessageDispatcher(handlers) {
                 if (handlers.onReferenceUpdated) handlers.onReferenceUpdated(payload);
                 break;
 
+            case EVENTS.WINDOWS_EVENTS_LOADED:
+                if (handlers.onWindowsEventsLoaded) handlers.onWindowsEventsLoaded(payload);
+                break;
+
             case EVENTS.INPUT_LANGUAGE_CHANGED:
                 if (handlers.onInputLanguageChanged) handlers.onInputLanguageChanged(payload);
                 break;

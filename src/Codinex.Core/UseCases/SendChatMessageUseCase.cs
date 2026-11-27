@@ -14,6 +14,7 @@ using Codinex.Core.Interfaces.Services;
 using Codinex.Core.Models.AI;
 using Codinex.Core.Models.Chat;
 using Codinex.Core.Models.Context;
+using Codinex.Core.Models.References;
 using Codinex.Core.Models.WebView;
 using Codinex.Core.Models.Workspace;
 using Codinex.Core.Tools;
@@ -384,6 +385,9 @@ public sealed class SendChatMessageUseCase(
         string chatMessageId,
         CancellationToken cancellationToken)
     {
+        if (HasLogReference(request))
+            return AiPreprocessorResult.CreateForwardFallback(request.DraftText);
+
         var preprocessorProvider = aiProviderRouter.GetCurrentPreprocessorProvider();
 
         if (preprocessorProvider == null)
@@ -407,6 +411,9 @@ public sealed class SendChatMessageUseCase(
         Func<ChatResponse, Task> onMessage,
         CancellationToken cancellationToken)
     {
+        if (HasLogReference(request))
+            return AiPreprocessorResult.CreateForwardFallback(request.DraftText);
+
         var preprocessorProvider = aiProviderRouter.GetCurrentPreprocessorProvider();
 
         if (preprocessorProvider == null)
@@ -443,6 +450,9 @@ public sealed class SendChatMessageUseCase(
 
         return AiPreprocessorResultParser.ParseOrDefault(preprocessorText, request.DraftText);
     }
+
+    private static bool HasLogReference(ChatMessageBuildRequest request) =>
+        request.SelectedReferences?.Any(reference => reference.Type == ReferenceKind.Log) == true;
 
     private void ApplyIntentToolPlan(
         ChatMessageRequestContext context,

@@ -10,6 +10,7 @@ const TRIGGERS = {
     '/': 'commands',
     '@': 'agents',
     '#': 'references',
+    '!': 'references',
     '+': 'contexts'
 };
 
@@ -308,14 +309,6 @@ export class ComposerView {
             ? null
             : this.detectTrigger(textBeforeCursor, textBeforeCursor.length);
 
-        if (triggerData) {
-            // 3. Safely remove the trigger from the DOM
-            const triggerRange = document.createRange();
-            triggerRange.setStart(range.startContainer, range.startOffset - triggerData.length);
-            triggerRange.setEnd(range.startContainer, range.startOffset);
-            //triggerRange.deleteContents();
-        }
-
         this.onChange({
             text: this.input.innerText,
             cursor: range.endOffset,
@@ -338,7 +331,8 @@ export class ComposerView {
         const chipText = item.label || item.name || item.Name || item.text;
         const chipId = item.id || item.Id;
         const chipIcon = item.icon || item.Icon;
-        chip.innerHTML = `${chipIcon ? `<codinex-icon name="${chipIcon}"></codinex-icon>` : ''}<span class="chip-label">${chipText}</span>`;
+        chip.innerHTML = `${chipIcon ? `<codinex-icon name="${chipIcon}"></codinex-icon>` : ''}<span class="chip-label"></span>`;
+        chip.querySelector('.chip-label').textContent = chipText;
         chip.dataset.id = chipId;
         chip.dataset.type = item.type;
         chip.dataset.name = chipText;
@@ -472,6 +466,12 @@ export class ComposerView {
         // Slice text from start to current cursor position
         const before = text.slice(0, cursor);
 
+        // A standalone ! opens Event Viewer references without treating sentence punctuation as a trigger.
+        const windowsEvent = before.match(/(?:^|\s)!([\p{L}\p{N}_.-]*)$/u);
+        if (windowsEvent) {
+            return { symbol: '!', type: TRIGGERS['!'], filter: windowsEvent[1], start: before.lastIndexOf('!'), end: cursor };
+        }
+
         // Look for the last symbol followed by word characters at the end of the string
         // Group 1: Symbol (/@#)
         // Group 2: Potential type (e.g., 'folder')
@@ -550,15 +550,25 @@ export class ComposerView {
             const fullName = item.label || item.name;
 
             el.className = `composer-menu-item  ${index === this.selectedIndex ? 'active' : ''}`;
+            el.type = 'button';
+            el.disabled = item.disabled === true;
 
             el['data-index'] = index;
 
             el.innerHTML = `
                 ${item.icon ? `<div class="item-icon" style="${item.color ? `color: var(${item.color});` : ''}"><codinex-icon name="${item.icon}"></codinex-icon></div>` : ''}
-                <div class="item-name" title="${fullName}">${this.truncateMiddle(fullName)}</div>
-                ${item.description ? `<div class="item-desc">${typeof (item.description) == 'function' ? item.description() : item.description}</div>` : ''}
+                <div class="item-name"></div>
+                ${item.description ? '<div class="item-desc"></div>' : ''}
             `;
 
+            const name = el.querySelector('.item-name');
+            name.title = fullName;
+            name.textContent = this.truncateMiddle(fullName);
+            if (item.description) {
+                el.querySelector('.item-desc').textContent = typeof item.description === 'function' ? item.description() : item.description;
+            }
+
+            el.addEventListener('mousedown', (e) => e.preventDefault());
             el.addEventListener('click', () => {
                 this.composerMenuSelect(this.currentType, item, this.currentTrigger);
             });
@@ -595,6 +605,7 @@ export class ComposerView {
         this.menu.classList.add('hidden');
         this.menu.innerHTML = '';
         this.menuRenderedCount = 0;
+        this.currentTrigger = null;
 
     }
     navigateMenu(direction) {
@@ -762,12 +773,14 @@ export class ComposerView {
             chip.title = chipTitle;
             chip.innerHTML = `
                 ${refIcon ? `<div class="item-icon" style="${refColor ? `color: var(${refColor});` : ''}"><codinex-icon name="${refIcon}"></codinex-icon></div>` : ''}
-                <span class="context-chip-text" role="button" tabindex="0" data-id="${refId}">${refName}</span>
-                <button class="context-chip-remove" title="Remove Context" data-id="${refId}">
+                <span class="context-chip-text" role="button" tabindex="0"></span>
+                <button class="context-chip-remove" title="Remove Context">
                     <codinex-icon name="Actions/circle-x"></codinex-icon>
                 </button>`;
 
             const chipText = chip.querySelector('.context-chip-text');
+            chipText.dataset.id = refId;
+            chipText.textContent = refName;
             const handleChipTextClick = (e) => {
                 e.stopPropagation();
 
@@ -781,7 +794,9 @@ export class ComposerView {
             chipText.addEventListener('click', handleChipTextClick);
 
             // 3. Attach remove event
-            chip.querySelector('.context-chip-remove').addEventListener('click', (e) => {
+            const removeButton = chip.querySelector('.context-chip-remove');
+            removeButton.dataset.id = refId;
+            removeButton.addEventListener('click', (e) => {
                 e.stopPropagation();
                 document.dispatchEvent(new CustomEvent('composer:ref-remove', {
                     detail: { id: refId }
@@ -878,8 +893,8 @@ export class ComposerView {
         this.configInput();
     }
 
-    insertTextAtCursor(filter) {
-        const text = ' #' + filter + ':';
+    insertTextAtCursor(filter, symbol = '#') {
+        const text = filter ? ` ${symbol}${filter}:` : ` ${symbol}`;
         const input = this.input;
         input.focus();
 

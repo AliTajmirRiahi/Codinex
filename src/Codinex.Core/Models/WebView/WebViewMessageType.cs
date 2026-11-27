@@ -24,6 +24,7 @@ public static class WebViewMessageType
     public const string DeleteGroup = "DELETE_GROUP";
     public const string OpenExternalLink = "OPEN_EXTERNAL_LINK";
     public const string OpenReferenceFile = "OPEN_REFERENCE_FILE";
+    public const string GetWindowsEvents = "GET_WINDOWS_EVENTS";
     public const string OpenPromptFolder = "OPEN_PROMPT_FOLDER";
     public const string RefreshProviderModels = "REFRESH_PROVIDER_MODELS";
     public const string SaveSettings = "SAVE_SETTINGS";
@@ -60,6 +61,7 @@ public static class WebViewMessageType
     public const string ReferenceAdded = "REFERENCE_ADDED";
     public const string ReferenceRemoved = "REFERENCE_REMOVED";
     public const string ReferenceUpdated = "REFERENCE_UPDATED";
+    public const string WindowsEventsLoaded = "WINDOWS_EVENTS_LOADED";
     public const string InputLanguageChanged = "INPUT_LANGUAGE_CHANGED";
     public const string StatusChanged = "STATUS_CHANGED";
     public const string ProviderModelsRefreshed = "PROVIDER_MODELS_REFRESHED";

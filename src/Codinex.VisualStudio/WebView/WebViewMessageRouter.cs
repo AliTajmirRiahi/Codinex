@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Codinex.Core.Chat;
 using Codinex.Core.DependencyInjection.Attributes;
 using Codinex.Core.DependencyInjection.Models;
 using Codinex.Core.Interfaces.Documents;
@@ -476,6 +477,11 @@ public sealed class WebViewMessageRouter : IWebViewMessageRouter
             case WebViewMessageType.OpenReferenceFile:
                 {
                     await OpenReferenceFileAsync(request);
+                    return;
+                }
+            case WebViewMessageType.GetWindowsEvents:
+                {
+                    await SendWindowsEventsAsync();
                     return;
                 }
             case WebViewMessageType.OpenPromptFolder:
@@ -1494,6 +1500,28 @@ public sealed class WebViewMessageRouter : IWebViewMessageRouter
         };
 
         await _webViewClient.PostMessageAsync(message);
+    }
+
+    private async Task SendWindowsEventsAsync()
+    {
+        IReadOnlyList<ReferenceItem> events = Array.Empty<ReferenceItem>();
+        string error = null;
+
+        try
+        {
+            events = await Task.Run(WindowsEventLogReferences.ReadRecent);
+        }
+        catch (Exception ex)
+        {
+            _errorHandler.Handle(ex, nameof(SendWindowsEventsAsync));
+            error = "Windows Event Viewer could not be read.";
+        }
+
+        await _webViewClient.PostMessageAsync(new WebViewMessageResponse
+        {
+            Type = WebViewMessageType.WindowsEventsLoaded,
+            Payload = new { Events = events, Error = error, Limit = ReferenceContextFormatter.MaxLogReferences }
+        });
     }
 
     public Task SendSelectedCodeReferenceAsync(ReferenceItem selection)
