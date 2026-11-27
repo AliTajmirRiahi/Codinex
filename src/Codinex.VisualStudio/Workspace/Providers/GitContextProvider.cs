@@ -90,7 +90,11 @@ namespace Codinex.VisualStudio.Workspace.Providers
 
                 if (repo == null)
                 {
-                    return false;
+                    // Unknown, not "no changes": with no solution directory (Open Folder /
+                    // local-repository mode) or an undiscoverable repo, Visual Studio's own Git
+                    // Changes window can still have changes to commit. Reporting false here
+                    // left the Generate button disabled for as long as that state lasted.
+                    return true;
                 }
 
                 foreach (var entry in repo.RetrieveStatus(new StatusOptions { IncludeIgnored = false }))

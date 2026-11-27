@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -35,6 +35,14 @@ namespace Codinex.VisualStudio.CommitMessages
     {
         private const string MarkerTag = "Codinex_GitCommit_Injected";
         private static readonly TimeSpan ErrorAutoResetDelay = TimeSpan.FromSeconds(3);
+        private static readonly TimeSpan PendingChangesProbeTimeout = TimeSpan.FromSeconds(10);
+
+        // A native commit that is accepted always flips the commit command to "unavailable"
+        // within moments. If that never happens (commit cancelled, failed, or the click never
+        // reached a command), the operation is abandoned after this long instead of keeping
+        // the native Commit buttons disabled forever.
+        private static readonly TimeSpan CommitOperationMaxWaitForUnavailable = TimeSpan.FromSeconds(5);
+        private DateTime _commitOperationStartedUtc;
 
         private readonly GitCommitGenerationState _state = new();
 
@@ -50,6 +58,9 @@ namespace Codinex.VisualStudio.CommitMessages
         private CancellationTokenSource _cts;
         private bool _isIconRow;
         private FrameworkElement _commitTextBox;
+        private FrameworkElement _reviewTextBox;
+        private DispatcherOperation _pendingReviewLock;
+        private Action _restoreReviewTextBox;
         private readonly Dictionary<Control, RoutedEventHandler> _commitActionButtonClickHandlers = new();
         private DispatcherTimer _commitOperationMonitor;
         private ICommand _commitOperationCommand;
@@ -69,17 +80,39 @@ namespace Codinex.VisualStudio.CommitMessages
                     return;
                 }
 
+
                 var mainWindow = Application.Current?.MainWindow;
                 if (mainWindow == null) return;
 
-                TrackCommitActionButtons(mainWindow);
+                // Isolated so a failure while tracking the native Commit buttons can't block
+                // the pending-changes refresh or the injection below.
+                try
+                {
+                    TrackCommitActionButtons(mainWindow);
+                }
+                catch
+                {
+                    // Never disrupt Visual Studio.
+                }
 
                 RefreshPendingChanges();
 
                 var point = GitCommitVisualTreeLocator.Find(mainWindow);
-                if (point == null) return;
+                if (point == null)
+                {
+                    if (_host is { IsLoaded: false }) Remove();
+                    return;
+                }
 
                 var injectionPoint = point.Value;
+
+                // The best spot can change (e.g. the Copilot icon strip appears after Copilot
+                // loads): move the control instead of leaving a stale one behind.
+                if (_host != null
+                    && (_host.Parent != injectionPoint.HostPanel || _commitTextBox != injectionPoint.CommitTextBox))
+                {
+                    Remove();
+                }
 
                 if (IsAlreadyInjected(injectionPoint.HostPanel)) return;
 
@@ -108,9 +141,11 @@ namespace Codinex.VisualStudio.CommitMessages
         {
             try
             {
-                _cts?.Cancel();
-                _cts?.Dispose();
+                ReleaseReviewTextBox();
+
+                using var generation = _cts;
                 _cts = null;
+                generation?.Cancel();
 
                 CompleteCommitOperation();
                 DetachCommitActionButtonHandlers();
@@ -149,6 +184,7 @@ namespace Codinex.VisualStudio.CommitMessages
                 _hostPanel = null;
                 _insertedGridRow = null;
                 _commitTextBox = null;
+                _hasPendingChanges = true;
                 _state.Reset();
                 SetCommitActionButtonsEnabled(true);
             }
@@ -173,7 +209,23 @@ namespace Codinex.VisualStudio.CommitMessages
                 HorizontalAlignment = _isIconRow ? HorizontalAlignment.Left : HorizontalAlignment.Stretch,
             };
 
-            if (!_isIconRow && point.HostPanel is Grid grid)
+            if (point.IsOverlay && point.HostPanel is Grid overlayGrid)
+            {
+                // Float over the bottom-right corner of the comment box, where the native
+                // icons would be; span every row/column so the corner is the grid's corner.
+                _host.HorizontalAlignment = HorizontalAlignment.Right;
+                _host.VerticalAlignment = VerticalAlignment.Bottom;
+                _host.Margin = new Thickness(0, 0, 6, 4);
+
+                Grid.SetRow(_host, 0);
+                Grid.SetColumn(_host, 0);
+                Grid.SetRowSpan(_host, Math.Max(1, overlayGrid.RowDefinitions.Count));
+                Grid.SetColumnSpan(_host, Math.Max(1, overlayGrid.ColumnDefinitions.Count));
+                Panel.SetZIndex(_host, 100);
+
+                overlayGrid.Children.Add(_host);
+            }
+            else if (!_isIconRow && point.HostPanel is Grid grid)
             {
                 var insertRow = Grid.GetRow(point.Anchor);
                 var col = Grid.GetColumn(point.Anchor);
@@ -440,19 +492,38 @@ namespace Codinex.VisualStudio.CommitMessages
 
                 try
                 {
-                    hasChanges = await gitContextProvider.HasPendingChangesAsync(CancellationToken.None);
+                    // Bounded: a probe that hangs (git lock, slow repo) used to keep the
+                    // in-flight flag set forever, freezing the button in whatever state it
+                    // last had — disabled until Visual Studio was restarted.
+                    using var timeout = new CancellationTokenSource(PendingChangesProbeTimeout);
+                    var probe = gitContextProvider.HasPendingChangesAsync(timeout.Token);
+
+                    if (await Task.WhenAny(probe, Task.Delay(PendingChangesProbeTimeout, timeout.Token)) == probe)
+                    {
+                        hasChanges = await probe;
+                    }
                 }
                 catch
                 {
                     // Fail open: never leave the button stuck disabled because a status
-                    // probe threw.
+                    // probe threw or timed out.
                     hasChanges = true;
                 }
-                finally
+
+                try
                 {
                     await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
 
-                    _hasChangesRefreshInFlight = false;
+                    // Visual Studio's own Commit buttons are only enabled when it sees changes
+                    // to commit. When our git probe disagrees (it can't see a repo VS can),
+                    // trust VS — but only while the buttons are under VS's control, not ours.
+                    if (!hasChanges
+                        && !_isCommitOperationInProgress
+                        && _state.Phase == GitCommitPhase.Idle
+                        && AnyNativeCommitButtonEnabled())
+                    {
+                        hasChanges = true;
+                    }
 
                     if (hasChanges != _hasPendingChanges)
                     {
@@ -463,6 +534,10 @@ namespace Codinex.VisualStudio.CommitMessages
                             Render();
                         }
                     }
+                }
+                finally
+                {
+                    _hasChangesRefreshInFlight = false;
                 }
             });
         }
@@ -512,6 +587,12 @@ namespace Codinex.VisualStudio.CommitMessages
             }
 
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+
+            if (_cts == null || _cts.Token != token) return;
+
+            _cts.Dispose();
+            _cts = null;
+
 
             if (token.IsCancellationRequested)
             {
@@ -572,17 +653,33 @@ namespace Codinex.VisualStudio.CommitMessages
                 return;
             }
 
-            // Lock the box (read-only, not disabled — disabled greys it out) while the
-            // suggestion is pending, so the user reviews it via Approve/Reject instead of
-            // editing it mid-review. Deferred to ApplicationIdle: TryWrite's paste is only
-            // queued, not yet processed, at this point — locking immediately races it and
-            // a read-only/disabled control silently drops the still-pending paste.
-            textBox.Dispatcher.BeginInvoke(
-                System.Windows.Threading.DispatcherPriority.ApplicationIdle,
-                new Action(() => CommitTextBoxWriter.SetReadOnly(textBox, true)));
-
+            QueueReviewLock(textBox);
             _state.SetResultReady();
             Render();
+        }
+
+        private void QueueReviewLock(FrameworkElement textBox)
+        {
+            _reviewTextBox = textBox;
+            // Allow the queued paste to reach the textbox before making it read-only.
+            _pendingReviewLock = textBox.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                _pendingReviewLock = null;
+                _restoreReviewTextBox = CommitTextBoxWriter.LockForReview(textBox);
+            }));
+        }
+
+        private FrameworkElement ReleaseReviewTextBox()
+        {
+            _pendingReviewLock?.Abort();
+            _pendingReviewLock = null;
+
+            var textBox = _reviewTextBox;
+            var restore = _restoreReviewTextBox;
+            _reviewTextBox = null;
+            _restoreReviewTextBox = null;
+            restore?.Invoke();
+            return textBox;
         }
 
         private void ScheduleErrorAutoReset()
@@ -602,8 +699,12 @@ namespace Codinex.VisualStudio.CommitMessages
 
         private void Approve()
         {
-            ReenableCommitTextBox();
+            ReleaseReviewTextBox();
             _state.Reset();
+
+            // The Commit buttons were locked for the whole review, so no commit can be in
+            // flight here; clear any stale "in progress" flag that would keep them disabled.
+            CompleteCommitOperation();
             Render();
         }
 
@@ -612,7 +713,7 @@ namespace Codinex.VisualStudio.CommitMessages
             // Unlock first — clearing the box while it's still read-only would silently drop
             // the write (same reason locking has to wait for the write to land in the first
             // place: a read-only/disabled control ignores a still-pending paste).
-            var textBox = ReenableCommitTextBox();
+            var textBox = ReleaseReviewTextBox();
 
             if (textBox != null)
             {
@@ -620,6 +721,7 @@ namespace Codinex.VisualStudio.CommitMessages
             }
 
             _state.Reset();
+            CompleteCommitOperation();
             Render();
             SetCommitActionButtonsEnabled(true);
         }
@@ -628,6 +730,7 @@ namespace Codinex.VisualStudio.CommitMessages
         {
             var buttons = GitCommitVisualTreeLocator.FindCommitActionButtons(mainWindow);
             var currentButtons = new HashSet<Control>(buttons);
+
 
             foreach (var button in buttons)
             {
@@ -712,6 +815,7 @@ namespace Codinex.VisualStudio.CommitMessages
         {
             _isCommitOperationInProgress = true;
             _commitOperationObservedUnavailable = false;
+            _commitOperationStartedUtc = DateTime.UtcNow;
             ObserveCommitOperationCommand(FindCommitCommandButton(control)?.Command);
             EnsureCommitOperationMonitor();
 
@@ -753,7 +857,9 @@ namespace Codinex.VisualStudio.CommitMessages
                 {
                     if (!_isCommitOperationInProgress) return;
 
-                    if (CanAnyCommitActionExecute())
+                    var canExecute = CanAnyCommitActionExecute();
+
+                    if (canExecute)
                     {
                         CompleteCommitOperation();
                     }
@@ -784,9 +890,12 @@ namespace Codinex.VisualStudio.CommitMessages
                 return;
             }
 
-            if (CanAnyCommitActionExecute())
+            var canExecuteNow = CanAnyCommitActionExecute();
+
+            if (canExecuteNow)
             {
-                if (_commitOperationObservedUnavailable)
+                if (_commitOperationObservedUnavailable
+                    || DateTime.UtcNow - _commitOperationStartedUtc > CommitOperationMaxWaitForUnavailable)
                 {
                     CompleteCommitOperation();
                 }
@@ -812,6 +921,19 @@ namespace Codinex.VisualStudio.CommitMessages
             _isCommitOperationInProgress = false;
             _commitOperationObservedUnavailable = false;
             SetCommitActionButtonsEnabled(_state.Phase != GitCommitPhase.ResultReady);
+        }
+
+        private static bool AnyNativeCommitButtonEnabled()
+        {
+            var mainWindow = Application.Current?.MainWindow;
+            if (mainWindow == null) return false;
+
+            foreach (var button in GitCommitVisualTreeLocator.FindCommitActionButtons(mainWindow))
+            {
+                if (button.IsEnabled) return true;
+            }
+
+            return false;
         }
 
         private static bool CanAnyCommitActionExecute()
@@ -862,7 +984,8 @@ namespace Codinex.VisualStudio.CommitMessages
                 var mainWindow = Application.Current?.MainWindow;
                 if (mainWindow == null) return;
 
-                foreach (var button in GitCommitVisualTreeLocator.FindCommitActionButtons(mainWindow))
+                var buttons = GitCommitVisualTreeLocator.FindCommitActionButtons(mainWindow);
+                foreach (var button in buttons)
                 {
                     SetCommitActionButtonEnabled(button, enabled);
                 }
@@ -950,17 +1073,6 @@ namespace Codinex.VisualStudio.CommitMessages
                     stack.Push(System.Windows.Media.VisualTreeHelper.GetChild(current, i));
                 }
             }
-        }
-
-        private static FrameworkElement ReenableCommitTextBox()
-        {
-            var mainWindow = Application.Current?.MainWindow;
-            var point = mainWindow != null ? GitCommitVisualTreeLocator.Find(mainWindow) : null;
-
-            if (point == null) return null;
-
-            CommitTextBoxWriter.SetReadOnly(point.Value.CommitTextBox, false);
-            return point.Value.CommitTextBox;
         }
     }
 }

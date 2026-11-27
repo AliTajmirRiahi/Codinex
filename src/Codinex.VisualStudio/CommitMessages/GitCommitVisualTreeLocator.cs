@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Automation;
@@ -10,13 +10,21 @@ namespace Codinex.VisualStudio.CommitMessages
 {
     internal readonly struct GitCommitInjectionPoint
     {
-        public GitCommitInjectionPoint(FrameworkElement commitTextBox, Panel hostPanel, FrameworkElement anchor, bool isIconRow)
+        public GitCommitInjectionPoint(FrameworkElement commitTextBox, Panel hostPanel, FrameworkElement anchor, bool isIconRow, bool isOverlay = false)
         {
             CommitTextBox = commitTextBox;
             HostPanel = hostPanel;
             Anchor = anchor;
             IsIconRow = isIconRow;
+            IsOverlay = isOverlay;
         }
+
+        /// <summary>
+        /// True when the control floats over the bottom-right corner of the commit box (inside
+        /// the box's own Grid) because the native icon strip is hidden. Rendered as a compact
+        /// icon like <see cref="IsIconRow"/>.
+        /// </summary>
+        public bool IsOverlay { get; }
 
         public FrameworkElement CommitTextBox { get; }
 
@@ -72,19 +80,56 @@ namespace Codinex.VisualStudio.CommitMessages
             var textBox = FindTextBox(mainWindow);
             if (textBox == null) return null;
 
-            var iconRowAnchor = FindIconRowAnchor(mainWindow);
+            var iconRowAnchor = FindIconRowAnchor(textBox);
             if (iconRowAnchor != null && VisualTreeHelper.GetParent(iconRowAnchor) is Panel iconRowPanel)
             {
-                return new GitCommitInjectionPoint(textBox, iconRowPanel, iconRowAnchor, isIconRow: true);
+                // The icon strip can exist in the visual tree yet be collapsed/zero-sized (e.g.
+                // GitHub Copilot isn't loaded, so Visual Studio hides the whole strip). Injecting
+                // there would leave the button invisible, so overlay the box's corner instead.
+                // TEMPORARY test switch: create %TEMP%\Codinex-force-overlay.flag to behave as if
+                // the native icon strip were hidden (reproduces the no-Copilot layout locally).
+                var forceOverlay = System.IO.File.Exists(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Codinex-force-overlay.flag"));
+
+                // While the switch is on, also collapse the native strip so '#' doesn't sit
+                // under the overlay; give it back as soon as the switch is removed.
+                if (forceOverlay && iconRowPanel.Visibility == Visibility.Visible)
+                {
+                    _forceCollapsedStrip = iconRowPanel;
+                    iconRowPanel.Visibility = Visibility.Collapsed;
+                }
+                else if (!forceOverlay && _forceCollapsedStrip != null)
+                {
+                    _forceCollapsedStrip.Visibility = Visibility.Visible;
+                    _forceCollapsedStrip = null;
+                }
+
+                if (IsLaidOut(iconRowPanel) && !forceOverlay)
+                {
+                    return new GitCommitInjectionPoint(textBox, iconRowPanel, iconRowAnchor, isIconRow: true);
+                }
             }
 
-            // Fallback: no icon strip found (e.g. ShowMessageActionButtons is off) — insert a
-            // full row above the first ancestor panel of the textbox with >=3 children.
+            // No usable icon strip: place the button over the bottom-right corner of the comment
+            // box — exactly where the native icons would be. The box's own Grid hosts it.
+            if (VisualTreeHelper.GetParent(textBox) is Grid commentGrid)
+            {
+                return new GitCommitInjectionPoint(textBox, commentGrid, textBox, isIconRow: true, isOverlay: true);
+            }
+
+            // Fallback: no icon strip found (Copilot wand and '#' button both absent, or
+            // ShowMessageActionButtons is off) — insert a full row above the textbox.
             var fallback = FindRowAbove(textBox);
+
             return fallback == null
                 ? (GitCommitInjectionPoint?)null
                 : new GitCommitInjectionPoint(textBox, fallback.Value.Panel, fallback.Value.Anchor, isIconRow: false);
         }
+
+        // TEMPORARY (with the force-overlay switch): the native strip we collapsed for testing.
+        private static Panel _forceCollapsedStrip;
+
+        private static bool IsLaidOut(FrameworkElement element) =>
+            element.IsVisible && element.ActualWidth > 0 && element.ActualHeight > 0;
 
         private static FrameworkElement FindTextBox(DependencyObject root)
         {
@@ -96,8 +141,19 @@ namespace Codinex.VisualStudio.CommitMessages
             return null;
         }
 
-        private static FrameworkElement FindIconRowAnchor(DependencyObject root)
+        private static FrameworkElement FindIconRowAnchor(FrameworkElement textBox)
         {
+            // Search only the Git Changes page that owns the commit box (the page view sits 8
+            // levels above the textbox), not the whole window: another page/tool can contain a
+            // same-named button that has nothing to do with this commit box.
+            DependencyObject root = textBox;
+            for (var i = 0; i < 8; i++)
+            {
+                var parent = VisualTreeHelper.GetParent(root);
+                if (parent == null) break;
+                root = parent;
+            }
+
             foreach (var name in IconRowAnchorNames)
             {
                 if (FindByName(root, name) is FrameworkElement fe) return fe;
@@ -115,10 +171,14 @@ namespace Codinex.VisualStudio.CommitMessages
         {
             DependencyObject current = textBox;
 
+            // Last resort when no ancestor has >=3 children: the nearest panel above the
+            // textbox. Better a slightly mis-placed button than none at all.
+            (Panel Panel, FrameworkElement Anchor)? nearest = null;
+
             while (true)
             {
                 var up = VisualTreeHelper.GetParent(current);
-                if (up == null) return null;
+                if (up == null) return nearest;
 
                 // Skip template internals of the textbox itself and small wrapper panels
                 // (section-content grids with <=2 children) until we reach the true layout
@@ -135,6 +195,11 @@ namespace Codinex.VisualStudio.CommitMessages
                     if (panel.Children.Count >= 3)
                     {
                         return (panel, current as FrameworkElement ?? textBox);
+                    }
+
+                    if (nearest == null && !(panel is System.Windows.Controls.Primitives.TabPanel))
+                    {
+                        nearest = (panel, current as FrameworkElement ?? textBox);
                     }
 
                     current = up;

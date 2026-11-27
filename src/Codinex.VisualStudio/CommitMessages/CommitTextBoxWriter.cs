@@ -1,3 +1,5 @@
+using System;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
@@ -131,25 +133,28 @@ namespace Codinex.VisualStudio.CommitMessages
         }
 
         /// <summary>
-        /// Locks/unlocks the textbox for editing without disabling it (a disabled control looks
-        /// greyed out and won't accept a still-pending paste). VS's private LabeledTextBox has
-        /// its own public IsReadOnly property (confirmed via decompiled XAML — it's already
-        /// data-bound to IsCommitMessageReadOnly natively), found here by reflection since we
-        /// don't compile against that private assembly. Falls back to IsEnabled if the control
-        /// doesn't expose IsReadOnly.
+        /// Makes the textbox read-only for review and returns the action that restores its native
+        /// state. Falls back to IsEnabled when the control does not expose IsReadOnly.
         /// </summary>
-        public static void SetReadOnly(FrameworkElement textBox, bool readOnly)
+        public static Action LockForReview(FrameworkElement textBox)
         {
-            if (textBox == null) return;
-
             try
             {
-                var property = textBox.GetType().GetProperty("IsReadOnly");
-
-                if (property != null && property.CanWrite && property.PropertyType == typeof(bool))
+                var type = textBox.GetType();
+                var dependencyProperty = DependencyPropertyDescriptor.FromName("IsReadOnly", type, type)?.DependencyProperty;
+                if (dependencyProperty != null)
                 {
-                    property.SetValue(textBox, readOnly);
-                    return;
+                    return SetReviewValue(textBox, dependencyProperty, true);
+                }
+
+                var property = type.GetProperty("IsReadOnly");
+                if (property != null && property.CanRead && property.CanWrite
+                    && property.GetValue(textBox) is bool wasReadOnly)
+                {
+                    if (wasReadOnly) return null;
+
+                    property.SetValue(textBox, true);
+                    return () => property.SetValue(textBox, wasReadOnly);
                 }
             }
             catch
@@ -157,7 +162,16 @@ namespace Codinex.VisualStudio.CommitMessages
                 // fall through to the IsEnabled fallback
             }
 
-            textBox.IsEnabled = !readOnly;
+            return SetReviewValue(textBox, UIElement.IsEnabledProperty, false);
+        }
+
+        private static Action SetReviewValue(FrameworkElement textBox, DependencyProperty property, bool value)
+        {
+            if (Equals(textBox.GetValue(property), value)) return null;
+
+            // Keep the Visual Studio binding and let WPF re-evaluate it when review ends.
+            textBox.SetCurrentValue(property, value);
+            return () => textBox.InvalidateProperty(property);
         }
 
         private static string TryGetClipboardText()
