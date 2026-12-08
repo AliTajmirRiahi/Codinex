@@ -233,6 +233,7 @@
     <Compile Include="VisualStudio\Tools\Files\ReadFileToolTests.cs" />
     <Compile Include="VisualStudio\Tools\Search\SearchProjectToolTests.cs" />
     <Compile Include="VSIX\Bootstrap\CodinexServiceContainerTests.cs" />
+    <Compile Include="UI\ToolWindows\WebViewRuntimeTests.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
@@ -259,6 +260,10 @@
     <ProjectReference Include="..\..\src\Codinex.VisualStudio\Codinex.VisualStudio.csproj">
       <Project>{1c3dfec9-5ab4-46a3-9041-7a3f87b50ea9}</Project>
       <Name>Codinex.VisualStudio</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\..\src\Codinex.UI\Codinex.UI.csproj">
+      <Project>{0bfd8ba2-dd44-48c9-82a8-5de3faea95d2}</Project>
+      <Name>Codinex.UI</Name>
     </ProjectReference>
     <ProjectReference Include="..\Codinex.TestCommon\Codinex.TestCommon.csproj">
       <Project>{7d929c88-a9c1-4790-9a84-efd18fbbd580}</Project>

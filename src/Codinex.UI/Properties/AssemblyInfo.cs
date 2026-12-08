@@ -21,6 +21,7 @@ using System.Runtime.InteropServices;
 
 // The following GUID is for the ID of the typelib if this project is exposed to COM
 [assembly: Guid("0bfd8ba2-dd44-48c9-82a8-5de3faea95d2")]
+[assembly: InternalsVisibleTo("Codinex.Tests")]
 
 // Version attributes are declared once for the whole solution in
 // src\SharedAssemblyInfo.cs, which is linked into this project.

@@ -58,6 +58,10 @@
       <DependentUpon>CodeChangesToolWindowControl.xaml</DependentUpon>
     </Compile>
     <Compile Include="ToolWindows\WebViewChromeSettings.cs" />
+    <Compile Include="ToolWindows\WebViewRuntime.cs" />
+    <Compile Include="ToolWindows\WebViewRuntimeUnavailableControl.xaml.cs">
+      <DependentUpon>WebViewRuntimeUnavailableControl.xaml</DependentUpon>
+    </Compile>
     <Compile Include="ToolWindows\WebViewZoomBinder.cs" />
   </ItemGroup>
   <ItemGroup>
@@ -66,6 +70,10 @@
       <SubType>Designer</SubType>
     </Page>
     <Page Include="ToolWindows\CodeChangesToolWindowControl.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="ToolWindows\WebViewRuntimeUnavailableControl.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>

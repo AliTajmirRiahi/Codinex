@@ -88,18 +88,17 @@ namespace Codinex.UI.ToolWindows
         {
             if (_isDisposed) return;
 
-            // Define the user data folder path to avoid permission issues.
-            var userDataFolder = System.IO.Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                        "CodinexExtension");
-
-            // Create the WebView2 environment using the custom folder.
-            var environment = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
-
-            // Initialize WebView2 with the environment.
-            await WebView.EnsureCoreWebView2Async(environment);
+            var initialized = await WebViewRuntime.TryInitializeAsync(
+                WebView,
+                _serviceProvider.GetRequiredService<IVsOutputLogger>());
 
             if (_isDisposed) return;
+
+            if (!initialized)
+            {
+                Content = new WebViewRuntimeUnavailableControl();
+                return;
+            }
 
 #if DEBUG
             WebView.CoreWebView2.OpenDevToolsWindow();

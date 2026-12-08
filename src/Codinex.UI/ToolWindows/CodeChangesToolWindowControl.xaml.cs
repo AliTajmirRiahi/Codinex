@@ -77,15 +77,17 @@ namespace Codinex.UI.ToolWindows
         {
             if (_isDisposed) return;
 
-            var userDataFolder = System.IO.Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                        "CodinexExtension");
-
-            var environment = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
-
-            await WebView.EnsureCoreWebView2Async(environment);
+            var initialized = await WebViewRuntime.TryInitializeAsync(
+                WebView,
+                _serviceProvider.GetRequiredService<IVsOutputLogger>());
 
             if (_isDisposed) return;
+
+            if (!initialized)
+            {
+                Content = new WebViewRuntimeUnavailableControl();
+                return;
+            }
 
             var webViewClient = _serviceProvider.GetRequiredService<IChangeReviewWebViewClient>();
 
