@@ -1,4 +1,5 @@
 using Microsoft.Web.WebView2.Wpf;
+using System;
 using System.Threading.Tasks;
 using Codinex.Core.DependencyInjection.Attributes;
 using Codinex.Core.DependencyInjection.Models;
@@ -15,7 +16,7 @@ namespace Codinex.VisualStudio.WebView;
 [AutoDiRegister(Modules.VisualStudio, RegistrationOrder.Infrastructure)]
 public sealed class WebViewClient(IJsonSerializer serializer) : IWebViewClient
 {
-    private WebView2 _webView;
+    private volatile WebView2 _webView;
 
     // Add this method to connect the UI element later
     public void Initialize(WebView2 webView)
@@ -23,14 +24,49 @@ public sealed class WebViewClient(IJsonSerializer serializer) : IWebViewClient
         _webView = webView;
     }
 
+    public void Detach(WebView2 webView)
+    {
+        if (ReferenceEquals(_webView, webView))
+            _webView = null;
+    }
+
     public Task PostMessageAsync(object message)
     {
+        var webView = _webView;
+        if (webView == null)
+            return Task.CompletedTask;
+
+        var dispatcher = webView.Dispatcher;
+        if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+            return Task.CompletedTask;
+
         var json = serializer.Serialize(message);
 
-        _webView.Dispatcher.Invoke(() =>
+        try
         {
-            _webView.CoreWebView2.PostWebMessageAsJson(json);
-        });
+            dispatcher.Invoke(() =>
+            {
+                if (!ReferenceEquals(_webView, webView))
+                    return;
+
+                var coreWebView = webView.CoreWebView2;
+                if (coreWebView == null)
+                    return;
+
+                coreWebView.PostWebMessageAsJson(json);
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // The tool window can close while a response is in flight.
+        }
+        catch (InvalidOperationException) when (
+            dispatcher.HasShutdownStarted ||
+            dispatcher.HasShutdownFinished ||
+            !ReferenceEquals(_webView, webView))
+        {
+            // WebView2 or its dispatcher may already be shutting down.
+        }
 
         return Task.CompletedTask;
     }

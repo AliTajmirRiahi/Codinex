@@ -9,6 +9,7 @@ namespace Codinex.VisualStudio.Interfaces;
 public interface IWebViewClient
 {
     void Initialize(WebView2 webView);
+    void Detach(WebView2 webView);
     /// <summary>
     /// Posts a message to the WebView UI.
     /// </summary>

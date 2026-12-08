@@ -315,6 +315,11 @@ namespace Codinex.UI.ToolWindows
 
             if (!disposing) return;
 
+            if (_webViewClient != null && WebView != null)
+            {
+                _webViewClient.Detach(WebView);
+            }
+
             Loaded -= OnLoaded;
             Unloaded -= OnUnloaded;
             IsVisibleChanged -= OnIsVisibleChanged;
