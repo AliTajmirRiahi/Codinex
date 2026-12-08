@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -62,6 +63,19 @@ public sealed class WorkspaceIgnoreService(
         if (string.IsNullOrWhiteSpace(filePath))
             return true;
 
+        try
+        {
+            return ShouldIgnorePath(filePath);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return true;
+        }
+    }
+
+    private bool ShouldIgnorePath(string filePath)
+    {
         var fileName = fileSystem.Path.GetFileName(filePath);
 
         if (IgnoredFiles.Contains(fileName))

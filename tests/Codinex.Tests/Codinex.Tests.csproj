@@ -234,6 +234,7 @@
     <Compile Include="VisualStudio\Tools\Search\SearchProjectToolTests.cs" />
     <Compile Include="VSIX\Bootstrap\CodinexServiceContainerTests.cs" />
     <Compile Include="UI\ToolWindows\WebViewRuntimeTests.cs" />
+    <Compile Include="VisualStudio\Services\WorkspaceIgnoreServiceTests.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
@@ -270,6 +271,9 @@
       <Name>Codinex.TestCommon</Name>
     </ProjectReference>
     <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.14.40265" NoWarn="NU1604" />
+    <PackageReference Include="System.IO.Abstractions">
+      <Version>20.0.15</Version>
+    </PackageReference>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
