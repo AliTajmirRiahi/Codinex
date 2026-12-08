@@ -25,11 +25,9 @@ namespace Codinex.Infrastructure.Chat
         /// </summary>
         /// <remarks>If there are existing chat sessions, the method attempts to load the first session
         /// that does not contain any messages. If no such session exists, a new chat session is created using the
-        /// currently active provider and model. This method should be called before interacting with chat sessions to
-        /// ensure a valid session is available.</remarks>
+        /// currently active provider and model. If no provider and model are active, initialization completes without
+        /// creating a session.</remarks>
         /// <returns>A task that represents the asynchronous initialization operation.</returns>
-        /// <exception cref="InvalidOperationException">Thrown if there is no active provider or active model available when attempting to create a new chat
-        /// session.</exception>
         public async Task InitializeAsync()
         {
             var chats = await chatManager.GetAllChatsAsync();
@@ -50,10 +48,13 @@ namespace Codinex.Infrastructure.Chat
                 return;
             }
 
-            var providerId = providerManager.ActiveProvider?.Id ?? throw new InvalidOperationException("No active provider found.");
-            var modelId = providerManager.ActiveModel?.Id ?? throw new InvalidOperationException("No active model found.");
+            var activeProvider = providerManager.ActiveProvider;
+            var activeModel = providerManager.ActiveModel;
 
-            await CreateNewSessionAsync(providerId, modelId);
+            if (activeProvider == null || activeModel == null)
+                return;
+
+            await CreateNewSessionAsync(activeProvider.Id, activeModel.Id);
         }
         /// <summary>
         /// Asynchronously creates a new chat session using the specified provider and model identifiers.

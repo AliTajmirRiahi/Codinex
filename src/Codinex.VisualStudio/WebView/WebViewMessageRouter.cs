@@ -145,7 +145,7 @@ public sealed class WebViewMessageRouter : IWebViewMessageRouter
                 {
                     await _changesetSessionService.TryRestorePendingReviewAsync(CancellationToken.None);
 
-                    if (_providerManager.ActiveProvider != null)
+                    if (_providerManager.ActiveProvider != null && _providerManager.ActiveModel != null)
                     {
                         await _sessionService.InitializeAsync();
 
