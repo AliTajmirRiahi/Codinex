@@ -68,6 +68,36 @@ namespace Codinex.Tests.VisualStudio.References
         }
 
         [Test]
+        public async Task DiffDocumentAsync_ShouldProcessOnlyOneReference_WhenProviderReturnsDuplicateIdsAsync()
+        {
+            var scenario = new RoslynScenarioBuilder()
+                .WithDocument(@"C:\Codinex\Program.cs", "class Program { void Foo() {} }")
+                .Build();
+
+            var visualStudio = Substitute.For<IVisualStudioServices>();
+            var uiThreadDispatcher = Substitute.For<IUiThreadDispatcher>();
+            uiThreadDispatcher.SwitchToMainThreadAsync().Returns(Task.CompletedTask);
+
+            var provider = new TestRoslynReferenceProvider(visualStudio, uiThreadDispatcher)
+            {
+                OnExtractAsync = (_, _) =>
+                    Task.FromResult<IReadOnlyList<ReferenceItem>>(
+                    [
+                        MakeItem("method:a", "void Foo() {}"),
+                        MakeItem("method:a", "void Foo() duplicate")
+                    ])
+            };
+
+            var sut = CreateSut(provider, out _);
+            var addedCount = 0;
+            sut.ReferenceAdded += (_, _) => addedCount++;
+
+            await sut.DiffDocumentAsync(scenario.Document);
+
+            addedCount.Should().Be(1);
+        }
+
+        [Test]
         public async Task DiffDocumentAsync_Should_RaiseReferenceUpdated_WhenContentChangesAsync()
         {
             var scenario = new RoslynScenarioBuilder()

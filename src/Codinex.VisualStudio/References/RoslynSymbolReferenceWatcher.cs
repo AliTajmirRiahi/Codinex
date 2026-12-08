@@ -140,14 +140,16 @@ namespace Codinex.VisualStudio.References
             foreach (var provider in _providers)
             {
                 var newItems = await provider.GetReferencesForDocumentAsync(document).ConfigureAwait(false);
-                var newById = newItems.ToDictionary(i => i.Id);
+                var newById = newItems
+                    .GroupBy(i => i.Id)
+                    .ToDictionary(group => group.Key, group => group.First());
 
                 var cacheKey = (provider, document.Id);
                 var oldById = _cache.TryGetValue(cacheKey, out var existing)
                     ? existing
                     : new Dictionary<string, ReferenceItem>();
 
-                foreach (var item in newItems)
+                foreach (var item in newById.Values)
                 {
                     if (!oldById.TryGetValue(item.Id, out var oldItem))
                     {
