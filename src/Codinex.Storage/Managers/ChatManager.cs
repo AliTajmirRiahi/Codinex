@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
 using System.Threading.Tasks;
@@ -20,10 +19,17 @@ namespace Codinex.Storage.Managers
     [AutoDiRegister(Modules.Storage, RegistrationOrder.Foundation)]
     public class ChatManager(IStorageService storage, IFileSystem fileSystem, IWorkspaceContext workspaceContext, IConversationGroupManager conversationGroupManager)
     {
+        public string CurrentGroupId => conversationGroupManager.CurrentGroup.GetId();
+
         /// <summary>
         /// Creates a new chat session
         /// </summary>
-        public async Task<ChatSessionDocument> CreateChatAsync(string providerId, string modelId)
+        public Task<ChatSessionDocument> CreateChatAsync(string providerId, string modelId)
+        {
+            return CreateChatAsync(providerId, modelId, CurrentGroupId);
+        }
+
+        public async Task<ChatSessionDocument> CreateChatAsync(string providerId, string modelId, string groupId)
         {
             var id = Guid.NewGuid().ToString();
 
@@ -35,9 +41,9 @@ namespace Codinex.Storage.Managers
                 IsSelected = true
             };
 
-            await DeselectAllChatsAsync();
+            await DeselectAllChatsAsync(groupId);
 
-            await SaveChatAsync(doc);
+            await SaveChatAsync(doc, groupId);
 
             return doc;
         }
@@ -45,19 +51,24 @@ namespace Codinex.Storage.Managers
         /// <summary>
         /// Returns the file path for a chat session
         /// </summary>
-        private string GetChatPath(string chatId)
+        private string GetChatPath(string chatId, string groupId)
         {
-            return StoragePaths.GetChatPath(workspaceContext.SolutionName, conversationGroupManager.CurrentGroup.GetId(), "chat-" + chatId);
+            return StoragePaths.GetChatPath(workspaceContext.SolutionName, groupId, "chat-" + chatId);
         }
 
         /// <summary>
         /// Loads a chat session from disk
         /// </summary>
-        public async Task<ChatSessionDocument> LoadChatAsync(string chatId)
+        public Task<ChatSessionDocument> LoadChatAsync(string chatId)
         {
-            var path = GetChatPath(chatId);
+            return LoadChatAsync(chatId, CurrentGroupId);
+        }
 
-            if (!File.Exists(path))
+        public async Task<ChatSessionDocument> LoadChatAsync(string chatId, string groupId)
+        {
+            var path = GetChatPath(chatId, groupId);
+
+            if (!fileSystem.File.Exists(path))
                 return null;
 
             return await storage.LoadAsync<ChatSessionDocument>(path);
@@ -66,11 +77,16 @@ namespace Codinex.Storage.Managers
         /// <summary>
         /// Saves a chat session
         /// </summary>
-        public async Task SaveChatAsync(ChatSessionDocument chat)
+        public Task SaveChatAsync(ChatSessionDocument chat)
+        {
+            return SaveChatAsync(chat, CurrentGroupId);
+        }
+
+        public async Task SaveChatAsync(ChatSessionDocument chat, string groupId)
         {
             chat.UpdatedAt = DateTime.UtcNow;
 
-            var path = GetChatPath(chat.Id);
+            var path = GetChatPath(chat.Id, groupId);
 
             await storage.SaveAsync(path, chat);
         }
@@ -97,10 +113,15 @@ namespace Codinex.Storage.Managers
         /// </summary>
         public void DeleteChat(string chatId)
         {
-            var path = GetChatPath(chatId);
+            DeleteChat(chatId, CurrentGroupId);
+        }
 
-            if (File.Exists(path))
-                File.Delete(path);
+        public void DeleteChat(string chatId, string groupId)
+        {
+            var path = GetChatPath(chatId, groupId);
+
+            if (fileSystem.File.Exists(path))
+                fileSystem.File.Delete(path);
 
             var promptsPath = StoragePaths.GetChatPromptsPath(chatId);
 
@@ -111,12 +132,19 @@ namespace Codinex.Storage.Managers
         /// <summary>
         /// Returns all chats ordered by update date
         /// </summary>
-        public async Task<List<ChatSessionDocument>> GetAllChatsAsync()
+        public Task<List<ChatSessionDocument>> GetAllChatsAsync()
         {
-            if (!fileSystem.Directory.Exists(StoragePaths.GetGroupPath(workspaceContext.SolutionName, conversationGroupManager.CurrentGroup.GetId())))
+            return GetAllChatsAsync(CurrentGroupId);
+        }
+
+        public async Task<List<ChatSessionDocument>> GetAllChatsAsync(string groupId)
+        {
+            var groupPath = StoragePaths.GetGroupPath(workspaceContext.SolutionName, groupId);
+
+            if (!fileSystem.Directory.Exists(groupPath))
                 return [];
 
-            var files = fileSystem.Directory.GetFiles(StoragePaths.GetGroupPath(workspaceContext.SolutionName, conversationGroupManager.CurrentGroup.GetId()), "chat-*.json");
+            var files = fileSystem.Directory.GetFiles(groupPath, "chat-*.json");
 
             var chats = new List<ChatSessionDocument>();
 
@@ -136,12 +164,17 @@ namespace Codinex.Storage.Managers
         /// <summary>
         /// Selects the active chat session and deselects all other chats in the current project.
         /// </summary>
-        public async Task SelectChatAsync(string chatId)
+        public Task SelectChatAsync(string chatId)
+        {
+            return SelectChatAsync(chatId, CurrentGroupId);
+        }
+
+        public async Task SelectChatAsync(string chatId, string groupId)
         {
             if (string.IsNullOrWhiteSpace(chatId))
                 throw new ArgumentException("Chat id is required.", nameof(chatId));
 
-            var chats = await GetAllChatsAsync();
+            var chats = await GetAllChatsAsync(groupId);
             var selectedChat = chats.FirstOrDefault(chat =>
                 string.Equals(chat.Id, chatId, StringComparison.OrdinalIgnoreCase));
 
@@ -156,18 +189,18 @@ namespace Codinex.Storage.Managers
                     continue;
 
                 chat.IsSelected = shouldBeSelected;
-                await SaveChatAsync(chat);
+                await SaveChatAsync(chat, groupId);
             }
         }
 
-        private async Task DeselectAllChatsAsync()
+        private async Task DeselectAllChatsAsync(string groupId)
         {
-            var chats = await GetAllChatsAsync();
+            var chats = await GetAllChatsAsync(groupId);
 
             foreach (var chat in chats.Where(chat => chat.IsSelected))
             {
                 chat.IsSelected = false;
-                await SaveChatAsync(chat);
+                await SaveChatAsync(chat, groupId);
             }
         }
 

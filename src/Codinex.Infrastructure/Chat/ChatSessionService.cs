@@ -30,13 +30,14 @@ namespace Codinex.Infrastructure.Chat
         /// <returns>A task that represents the asynchronous initialization operation.</returns>
         public async Task InitializeAsync()
         {
-            var chats = await chatManager.GetAllChatsAsync();
+            var groupId = chatManager.CurrentGroupId;
+            var chats = await chatManager.GetAllChatsAsync(groupId);
 
             var selectedChat = chats.FirstOrDefault(c => c.IsSelected);
 
             if (selectedChat != null)
             {
-                await LoadSessionAsync(selectedChat.Id);
+                await LoadSessionAsync(selectedChat.Id, groupId);
                 return;
             }
 
@@ -44,7 +45,7 @@ namespace Codinex.Infrastructure.Chat
 
             if (emptyChat != null)
             {
-                await LoadSessionAsync(emptyChat.Id);
+                await LoadSessionAsync(emptyChat.Id, groupId);
                 return;
             }
 
@@ -54,7 +55,7 @@ namespace Codinex.Infrastructure.Chat
             if (activeProvider == null || activeModel == null)
                 return;
 
-            await CreateNewSessionAsync(activeProvider.Id, activeModel.Id);
+            await CreateNewSessionAsync(activeProvider.Id, activeModel.Id, groupId);
         }
         /// <summary>
         /// Asynchronously creates a new chat session using the specified provider and model identifiers.
@@ -66,9 +67,15 @@ namespace Codinex.Infrastructure.Chat
         /// <returns>A task that represents the asynchronous operation.</returns>
         public async Task CreateNewSessionAsync(string providerId, string modelId)
         {
-            var doc = await chatManager.CreateChatAsync(providerId, modelId);
+            var groupId = chatManager.CurrentGroupId;
+            await CreateNewSessionAsync(providerId, modelId, groupId);
+        }
 
-            await LoadSessionAsync(doc.Id);
+        public async Task CreateNewSessionAsync(string providerId, string modelId, string groupId)
+        {
+            var doc = await chatManager.CreateChatAsync(providerId, modelId, groupId);
+
+            await LoadSessionAsync(doc.Id, groupId);
         }
         /// <summary>
         /// Asynchronously loads a chat session using the specified session identifier and sets it as the active
@@ -80,9 +87,15 @@ namespace Codinex.Infrastructure.Chat
         /// <returns>A task that represents the asynchronous operation of loading the session.</returns>
         public async Task LoadSessionAsync(string sessionId)
         {
-            await chatManager.SelectChatAsync(sessionId);
+            var groupId = chatManager.CurrentGroupId;
+            await LoadSessionAsync(sessionId, groupId);
+        }
 
-            var session = new ChatSession(chatManager);
+        public async Task LoadSessionAsync(string sessionId, string groupId)
+        {
+            await chatManager.SelectChatAsync(sessionId, groupId);
+
+            var session = new ChatSession(chatManager, groupId);
 
             await session.LoadAsync(sessionId);
 

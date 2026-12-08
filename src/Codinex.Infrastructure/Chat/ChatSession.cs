@@ -13,20 +13,21 @@ using Codinex.Storage.Models;
 namespace Codinex.Infrastructure.Chat
 {
     /// <summary>
-    /// In-memory implementation of IChatSession.
+    /// Represents a persisted chat session scoped to the conversation group where it was loaded or created.
     /// 
     /// This class is responsible for:
     /// - Holding chat messages
     /// - Managing message history
     /// - Providing a memory window (e.g., last 10 messages)
     /// 
-    /// NOTE:
-    /// LoadAsync and SaveAsync are currently no-op (in-memory only).
-    /// They can later be extended to persist data using a storage service.
+    /// The group scope is kept on the session so asynchronous chat responses continue to save
+    /// to the correct conversation group even if the user switches groups while waiting.
     /// </summary>
-    public sealed class ChatSession(ChatManager chatManager) : IChatSession
+    public sealed class ChatSession(ChatManager chatManager, string groupId) : IChatSession
     {
         private List<ChatMessage> _messages = new();
+
+        public string GroupId { get; } = groupId;
 
         public string SessionId { get; private set; } = Guid.NewGuid().ToString();
 
@@ -39,7 +40,7 @@ namespace Codinex.Infrastructure.Chat
         {
             SessionId = sessionId ?? throw new ArgumentNullException(nameof(sessionId));
 
-            var chatData = await ChatSessionDocumentAsync(sessionId);
+            var chatData = await ChatSessionDocumentAsync(sessionId, GroupId);
 
             _messages = chatData?.Messages ?? new List<ChatMessage>();
         }
@@ -49,7 +50,7 @@ namespace Codinex.Infrastructure.Chat
         /// </summary>
         public async Task<bool> SaveAsync()
         {
-            var chatData = await ChatSessionDocumentAsync(SessionId);
+            var chatData = await ChatSessionDocumentAsync(SessionId, GroupId);
 
             var isTitleChanged = false;
 
@@ -63,7 +64,7 @@ namespace Codinex.Infrastructure.Chat
                 .Select(CreatePersistableMessage)
                 .ToList();
 
-            await chatManager.SaveChatAsync(chatData);
+            await chatManager.SaveChatAsync(chatData, GroupId);
 
             return isTitleChanged;
         }
@@ -193,12 +194,13 @@ namespace Codinex.Infrastructure.Chat
         /// <param name="sessionId">The unique identifier of the chat session to load. Cannot be null or empty.</param>
         /// <returns>A <see cref="ChatSessionDocument"/> representing the loaded chat session. Returns null if the session does
         /// not exist.</returns>
-        /// <exception cref="InvalidOperationException">Thrown if a chat session with the specified ID already exists.</exception>
-        private async Task<ChatSessionDocument> ChatSessionDocumentAsync(string sessionId)
+        /// <exception cref="InvalidOperationException">Thrown if the requested chat session does not exist in its conversation group.</exception>
+        private async Task<ChatSessionDocument> ChatSessionDocumentAsync(string sessionId, string groupId)
         {
-            var chatData = await chatManager.LoadChatAsync(sessionId);
+            var chatData = await chatManager.LoadChatAsync(sessionId, groupId);
 
-            return chatData ?? throw new InvalidOperationException($"Chat session with ID {sessionId} already exists.");
+            return chatData ?? throw new InvalidOperationException(
+                $"Chat session with ID {sessionId} was not found in conversation group {groupId}.");
         }
     }
 }
