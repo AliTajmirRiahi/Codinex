@@ -370,8 +370,11 @@ namespace Codinex.Infrastructure.AI.Providers
         private List<object> BuildMessages(IReadOnlyList<ChatMessage> prompts)
         {
             var messages = new List<object>();
+            var orderedPrompts = prompts
+                .Where(prompt => NormalizeRole(prompt.Role) == "system")
+                .Concat(prompts.Where(prompt => NormalizeRole(prompt.Role) != "system"));
 
-            foreach (var prompt in prompts)
+            foreach (var prompt in orderedPrompts)
             {
                 var role = NormalizeRole(prompt.Role);
 

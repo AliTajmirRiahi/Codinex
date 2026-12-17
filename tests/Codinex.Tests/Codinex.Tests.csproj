@@ -143,6 +143,7 @@
     <Compile Include="Infrastructure\Chat\ChatSessionServiceTests.cs" />
     <Compile Include="Infrastructure\Chat\ChatSessionTests.cs" />
     <Compile Include="Infrastructure\AI\Providers\GeminiCompatibleProviderTests.cs" />
+    <Compile Include="Infrastructure\AI\Providers\OpenAiCompatibleProviderTests.cs" />
     <Compile Include="Infrastructure\AI\Providers\OpenCodeProviderCapabilityCheckerTests.cs" />
     <Compile Include="Infrastructure\AI\Providers\OpenCodeSessionStoreTests.cs" />
     <Compile Include="Infrastructure\Search\Algorithms\Base\ExactAlgorithmContractTestBase.cs" />
