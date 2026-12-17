@@ -635,6 +635,14 @@ public sealed class WebViewMessageRouter : IWebViewMessageRouter
         if (!_workspaceFileService.FileExists(filePath))
             return;
 
+        var extension = Path.GetExtension(filePath);
+        if (string.Equals(extension, ".sln", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(extension, ".slnx", StringComparison.OrdinalIgnoreCase))
+        {
+            // Visual Studio owns solution files and refuses to open them as editor documents.
+            return;
+        }
+
         var dte = await _visualStudio.GetDteAsync();
         dte?.ItemOperations.OpenFile(filePath);
 
