@@ -93,6 +93,37 @@ namespace Codinex.Infrastructure.Chat
 
         public async Task LoadSessionAsync(string sessionId, string groupId)
         {
+            var chats = await chatManager.GetAllChatsAsync(groupId);
+            var requestedChat = chats.FirstOrDefault(chat =>
+                string.Equals(chat.Id, sessionId, StringComparison.OrdinalIgnoreCase));
+
+            if (requestedChat == null)
+            {
+                // The WebView can hold a stale chat ID after a group or chat list update.
+                // Keep the selection in the current group and restore its selected chat.
+                requestedChat = chats.FirstOrDefault(chat => chat.IsSelected)
+                    ?? chats.FirstOrDefault();
+
+                if (requestedChat == null)
+                {
+                    var activeProvider = providerManager.ActiveProvider;
+                    var activeModel = providerManager.ActiveModel;
+
+                    if (activeProvider == null || activeModel == null)
+                        return;
+
+                    var newChat = await chatManager.CreateChatAsync(
+                        activeProvider.Id,
+                        activeModel.Id,
+                        groupId);
+                    sessionId = newChat.Id;
+                }
+                else
+                {
+                    sessionId = requestedChat.Id;
+                }
+            }
+
             await chatManager.SelectChatAsync(sessionId, groupId);
 
             var session = new ChatSession(chatManager, groupId);
