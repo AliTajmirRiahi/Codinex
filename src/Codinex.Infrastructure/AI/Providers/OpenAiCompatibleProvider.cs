@@ -33,6 +33,8 @@ namespace Codinex.Infrastructure.AI.Providers
 
         public StringBuilder Arguments { get; } = new();
 
+        public string ThoughtSignature { get; set; }
+
     }
     /// <summary>
     /// </summary>

@@ -53,5 +53,7 @@ namespace Codinex.Core.Models.Chat
         public string Name { get; set; }
 
         public JObject Arguments { get; set; }
+
+        public string ThoughtSignature { get; set; }
     }
 }

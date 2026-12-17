@@ -252,7 +252,10 @@ namespace Codinex.Infrastructure.AI.Providers
                             yield return ConversationEvent.ThinkingCompleted();
                         }
 
-                        AddFunctionCall(functionCall, toolCalls);
+                        AddFunctionCall(
+                            functionCall,
+                            part["thoughtSignature"]?.ToString() ?? part["thought_signature"]?.ToString(),
+                            toolCalls);
 
                         continue;
                     }
@@ -467,13 +470,21 @@ namespace Codinex.Infrastructure.AI.Providers
                 parts.Add(new { text = prompt.Content });
             }
 
-            parts.AddRange(prompt.ToolCalls.Select(x => new
+            parts.AddRange(prompt.ToolCalls.Select(x =>
             {
-                functionCall = new
+                var functionCallPart = new JObject
                 {
-                    name = x.Name,
-                    args = (object)(x.Arguments ?? new JObject())
-                }
+                    ["functionCall"] = new JObject
+                    {
+                        ["name"] = x.Name,
+                        ["args"] = x.Arguments ?? new JObject()
+                    }
+                };
+
+                if (!string.IsNullOrWhiteSpace(x.ThoughtSignature))
+                    functionCallPart["thoughtSignature"] = x.ThoughtSignature;
+
+                return functionCallPart;
             }));
 
             return parts.ToArray();
@@ -755,6 +766,7 @@ namespace Codinex.Infrastructure.AI.Providers
 
         private static void AddFunctionCall(
             JObject functionCall,
+            string thoughtSignature,
             IDictionary<int, ToolCallBuilder> toolCalls)
         {
             var index = toolCalls.Count;
@@ -763,7 +775,8 @@ namespace Codinex.Infrastructure.AI.Providers
             {
                 Index = index,
                 Id = $"call_{index}",
-                Name = functionCall["name"]?.ToString()
+                Name = functionCall["name"]?.ToString(),
+                ThoughtSignature = thoughtSignature
             };
 
             if (functionCall["args"] is JToken args && args.Type != JTokenType.Null)
@@ -792,7 +805,8 @@ namespace Codinex.Infrastructure.AI.Providers
                 {
                     Id = builder.Id,
                     Name = builder.Name,
-                    Arguments = arguments
+                    Arguments = arguments,
+                    ThoughtSignature = builder.ThoughtSignature
                 });
 
                 requests.Add(new ToolRequest
